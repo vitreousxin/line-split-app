@@ -722,13 +722,13 @@
   const LIFF_ID = "2012958729-Lhs3VzwY";
   const GAS_URL = "https://script.google.com/macros/s/AKfycbzxHfBJxjC2Ao9iJwylOqO88QnfxtcIBZTg0vaPioFuJ8LvrHNFik701I9zRWl_wOfVWg/exec";
 
-  const TX_PAGE_SIZE = 20;
+  const TX_PAGE_SIZE = 10;
 
   const state = {
     user: null,
-    allUsers: [],
     groups: [],
     transactions: [],
+    summaries: {},
     activeGroupId: null,
     txVisibleLimit: TX_PAGE_SIZE
   };
@@ -805,6 +805,7 @@
       state.transactions = state.transactions
         .filter(t => t.groupId !== res.group.groupId)
         .concat(res.transactions || []);
+      if (res.summary) state.summaries[res.group.groupId] = res.summary;
       state.activeGroupId = res.group.groupId;
       state.txVisibleLimit = TX_PAGE_SIZE;
       renderAll();
@@ -833,6 +834,7 @@
       const data = await apiCall({ action: 'init', user: state.user });
       state.groups = data.groups || [];
       state.transactions = data.transactions || [];
+      state.summaries = data.summaries || {};
       state.txVisibleLimit = TX_PAGE_SIZE;
 
       if (!state.activeGroupId || !state.groups.some(g => g.groupId === state.activeGroupId)) {
@@ -958,13 +960,15 @@
       .filter(t => t.groupId === group.groupId)
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
-    const { balances, debts, totalExpense } = computeSummary(group, groupTxs);
+    const summary = state.summaries[group.groupId] || computeSummary(group, groupTxs);
+    const { balances, debts, totalExpense } = summary;
+    const totalTxCount = summary.totalTxCount !== undefined ? summary.totalTxCount : groupTxs.length;
     const memberMap = getMemberMap(group);
 
     renderBento(group, balances, debts, totalExpense);
     renderMemberChips(group, balances);
     renderDebts(debts, memberMap);
-    renderTransactions(groupTxs, memberMap);
+    renderTransactions(groupTxs, memberMap, totalTxCount);
   }
 
   function renderBento(group, balances, debts, totalExpense) {
@@ -1087,8 +1091,9 @@
     }).join('');
   }
 
-  function renderTransactions(groupTxs, memberMap) {
-    document.getElementById('tx-count').textContent = `共 ${groupTxs.length} 筆`;
+  function renderTransactions(groupTxs, memberMap, totalTxCount) {
+    const total = Math.max(Number(totalTxCount || 0), groupTxs.length);
+    document.getElementById('tx-count').textContent = `共 ${total} 筆`;
     const list = document.getElementById('tx-list');
 
     if (!groupTxs.length) {
@@ -1096,15 +1101,18 @@
       return;
     }
 
-    const visibleTxs = groupTxs.slice(0, state.txVisibleLimit);
-    const remaining = groupTxs.length - visibleTxs.length;
+    const remaining = total - groupTxs.length;
 
-    const rowsHtml = visibleTxs.map(tx => {
+    const rowsHtml = groupTxs.map(tx => {
       const isRepay = tx.type === 'repayment';
       const firstPayer = memberMap[tx.payers[0]?.memberId] || { name: '?' };
       const payerTag = isRepay
         ? `還款給 ${memberMap[tx.splits[0]?.memberId]?.name || '?'}`
         : (tx.payers.length > 1 ? `${firstPayer.name} 等 ${tx.payers.length} 人合付` : `${firstPayer.name} 付款`);
+
+      const rFrom = memberMap[tx.payers[0]?.memberId]?.name;
+      const rTo = memberMap[tx.splits[0]?.memberId]?.name;
+      const displayTitle = (isRepay && rFrom && rTo) ? `${rFrom} 還款給 ${rTo}` : tx.title;
 
       const splitTag = isRepay ? '' : `<span class="micro-tag">${tx.splits.length} 人分攤</span>`;
       const miniAvatars = tx.splits.slice(0, 4).map(s =>
@@ -1118,7 +1126,7 @@
           </div>
           <div class="tx-body">
             <div class="tx-top-line">
-              <div class="tx-title">${esc(tx.title)}</div>
+              <div class="tx-title">${esc(displayTitle)}</div>
               <div class="tx-amt num ${isRepay ? 'repay' : ''}">$${fmtMoney(tx.totalAmount)}</div>
             </div>
             <div class="tx-meta-row">
@@ -1136,8 +1144,8 @@
 
     const loadMoreHtml = remaining > 0 ? `
       <div class="load-more-wrap">
-        <button class="btn-load-more" onclick="loadMoreTxs()">
-          載入更多明細（尚餘 ${remaining} 筆）
+        <button id="btn-load-more" class="btn-load-more" onclick="loadMoreTxs()">
+          顯示更多（尚餘 ${remaining} 筆）
         </button>
       </div>
     ` : '';
@@ -1145,14 +1153,50 @@
     list.innerHTML = `<div class="timeline-list">${rowsHtml}</div>${loadMoreHtml}`;
   }
 
-  function loadMoreTxs() {
-    state.txVisibleLimit += TX_PAGE_SIZE;
+  async function loadMoreTxs() {
     const group = getActiveGroup();
     if (!group) return;
-    const groupTxs = state.transactions
-      .filter(t => t.groupId === group.groupId)
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-    renderTransactions(groupTxs, getMemberMap(group));
+
+    const btn = document.getElementById('btn-load-more');
+    const currentGroupTxs = state.transactions.filter(t => t.groupId === group.groupId);
+
+    try {
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '讀取試算表中...';
+      }
+
+      const res = await apiCall({
+        action: 'getMoreTransactions',
+        groupId: group.groupId,
+        offset: currentGroupTxs.length,
+        limit: TX_PAGE_SIZE
+      });
+
+      // 依 txId 去重合併，避免期間有人新增帳目導致重複顯示
+      const existingIds = new Set(state.transactions.map(t => t.txId));
+      (res.transactions || []).forEach(tx => {
+        if (!existingIds.has(tx.txId)) {
+          state.transactions.push(tx);
+        }
+      });
+
+      if (state.summaries[group.groupId]) {
+        state.summaries[group.groupId].totalTxCount = res.totalTxCount;
+      }
+
+      const updatedGroupTxs = state.transactions
+        .filter(t => t.groupId === group.groupId)
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+      renderTransactions(updatedGroupTxs, getMemberMap(group), res.totalTxCount);
+    } catch (err) {
+      alert('載入更多失敗：' + err.message);
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '重試顯示更多';
+      }
+    }
   }
 
   // --- 下拉帳本切換器 ---
@@ -1523,6 +1567,7 @@
       } else {
         state.transactions.push(res.transaction);
       }
+      if (res.summary) state.summaries[group.groupId] = res.summary;
       editingTxId = null;
       closeModal('modal-tx');
       renderAll();
@@ -1595,7 +1640,8 @@
     if (!confirm('確定要直接刪除這筆紀錄嗎？（刪除後無法復原）')) return;
     try {
       showLoading('刪除中...');
-      await apiCall({ action: 'deleteTransaction', txId });
+      const res = await apiCall({ action: 'deleteTransaction', txId });
+      if (res.summary && res.groupId) state.summaries[res.groupId] = res.summary;
       state.transactions = state.transactions.filter(t => t.txId !== txId);
       closeModal('modal-detail');
       renderAll();
@@ -1649,6 +1695,7 @@
       showLoading('建立帳本中...');
       const res = await apiCall({ action: 'createGroup', groupName: name, members });
       state.groups.push(res.group);
+      if (res.summary) state.summaries[res.group.groupId] = res.summary;
       state.activeGroupId = res.group.groupId;
       state.txVisibleLimit = TX_PAGE_SIZE;
       closeModal('modal-add-group');
@@ -1671,6 +1718,7 @@
       else state.groups.push(res.group);
 
       state.transactions = state.transactions.filter(t => t.groupId !== res.group.groupId).concat(res.transactions || []);
+      if (res.summary) state.summaries[res.group.groupId] = res.summary;
       state.activeGroupId = res.group.groupId;
       state.txVisibleLimit = TX_PAGE_SIZE;
       closeModal('modal-add-group');
@@ -1722,6 +1770,7 @@
       });
       const idx = state.groups.findIndex(g => g.groupId === group.groupId);
       if (idx >= 0) state.groups[idx] = res.group;
+      if (res.summary) state.summaries[res.group.groupId] = res.summary;
       renderManageMembers(res.group);
       renderAll();
     } catch (err) {
