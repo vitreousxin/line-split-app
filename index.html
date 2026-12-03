@@ -793,6 +793,7 @@
     const existing = state.groups.find(g => g.groupId.toUpperCase() === code);
     if (existing) {
       state.activeGroupId = existing.groupId;
+      localStorage.setItem('splitflow_last_group_' + state.user.userId, state.activeGroupId);
       state.txVisibleLimit = TX_PAGE_SIZE;
       renderAll();
       return;
@@ -807,6 +808,7 @@
         .concat(res.transactions || []);
       if (res.summary) state.summaries[res.group.groupId] = res.summary;
       state.activeGroupId = res.group.groupId;
+      localStorage.setItem('splitflow_last_group_' + state.user.userId, state.activeGroupId);
       state.txVisibleLimit = TX_PAGE_SIZE;
       renderAll();
       hideLoading();
@@ -837,7 +839,10 @@
       state.summaries = data.summaries || {};
       state.txVisibleLimit = TX_PAGE_SIZE;
 
-      if (!state.activeGroupId || !state.groups.some(g => g.groupId === state.activeGroupId)) {
+      const savedGroupId = localStorage.getItem('splitflow_last_group_' + state.user.userId);
+      if (savedGroupId && state.groups.some(g => g.groupId === savedGroupId)) {
+        state.activeGroupId = savedGroupId;
+      } else if (!state.activeGroupId || !state.groups.some(g => g.groupId === state.activeGroupId)) {
         state.activeGroupId = state.groups.length ? state.groups[0].groupId : null;
       }
       renderAll();
@@ -1225,6 +1230,7 @@
 
   function selectGroup(groupId) {
     state.activeGroupId = groupId;
+    localStorage.setItem('splitflow_last_group_' + state.user.userId, groupId);
     state.txVisibleLimit = TX_PAGE_SIZE;
     closeModal('modal-switcher');
     renderAll();
@@ -1697,6 +1703,7 @@
       state.groups.push(res.group);
       if (res.summary) state.summaries[res.group.groupId] = res.summary;
       state.activeGroupId = res.group.groupId;
+      localStorage.setItem('splitflow_last_group_' + state.user.userId, res.group.groupId);
       state.txVisibleLimit = TX_PAGE_SIZE;
       closeModal('modal-add-group');
       renderAll();
@@ -1720,6 +1727,7 @@
       state.transactions = state.transactions.filter(t => t.groupId !== res.group.groupId).concat(res.transactions || []);
       if (res.summary) state.summaries[res.group.groupId] = res.summary;
       state.activeGroupId = res.group.groupId;
+      localStorage.setItem('splitflow_last_group_' + state.user.userId, res.group.groupId);
       state.txVisibleLimit = TX_PAGE_SIZE;
       closeModal('modal-add-group');
       renderAll();
