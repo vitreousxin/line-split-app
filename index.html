@@ -551,11 +551,6 @@
         <button class="close-btn" onclick="closeModal('modal-tx')">×</button>
       </div>
 
-      <div class="seg-tabs">
-        <button id="tab-mode-expense" class="seg-btn active" onclick="switchTxMode('expense')">記一筆消費</button>
-        <button id="tab-mode-repay" class="seg-btn" onclick="switchTxMode('repayment')">記一筆還款</button>
-      </div>
-
       <!-- Expense Form -->
       <div id="form-expense">
         <div class="form-group">
@@ -1265,8 +1260,6 @@
 
   function switchTxMode(mode) {
     txMode = mode;
-    document.getElementById('tab-mode-expense').classList.toggle('active', mode === 'expense');
-    document.getElementById('tab-mode-repay').classList.toggle('active', mode === 'repayment');
     document.getElementById('form-expense').style.display = mode === 'expense' ? 'block' : 'none';
     document.getElementById('form-repay').style.display = mode === 'repayment' ? 'block' : 'none';
   }
