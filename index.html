@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>SplitFlow 分帳</title>
+  <title>分帳小幫手</title>
   <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <style>
     :root {
@@ -191,7 +191,7 @@
     }
     .btn-quick:active { background: #DBEAFE; }
 
-    /* Member Balance Chips (Horizontal Scroll) */
+    /* Member Balance Chips */
     .chips-strip {
       display: flex; gap: 8px;
       overflow-x: auto; padding: 2px 0 6px;
@@ -328,7 +328,7 @@
     .micro-time { font-size: 11px; color: var(--text-muted); }
     .mini-avatars { display: flex; align-items: center; flex-shrink: 0; }
 
-    /* Load More Button (Method 3) */
+    /* Load More Button */
     .load-more-wrap {
       padding: 10px 14px 14px;
       border-top: 1px solid #F1F5F9;
@@ -452,10 +452,16 @@
       font-size: 15px; font-weight: 700; cursor: pointer;
     }
     .btn-primary:active { opacity: 0.9; }
+    .btn-edit {
+      width: 100%; padding: 12px; border: 1px solid #BFDBFE; border-radius: var(--radius-md);
+      background: var(--blue-soft); color: var(--blue);
+      font-size: 14px; font-weight: 700; cursor: pointer; margin-top: 16px;
+    }
+    .btn-edit:active { background: #DBEAFE; }
     .btn-danger {
       width: 100%; padding: 12px; border: none; border-radius: var(--radius-md);
       background: var(--rose-soft); color: var(--rose);
-      font-size: 14px; font-weight: 700; cursor: pointer; margin-top: 14px;
+      font-size: 14px; font-weight: 700; cursor: pointer; margin-top: 8px;
     }
     .btn-outline {
       padding: 8px 13px; border: 1px solid var(--border); border-radius: 10px;
@@ -515,20 +521,15 @@
   </header>
 
   <main class="container">
-    <!-- Bento Grid Area -->
     <section id="bento-area"></section>
-
-    <!-- Member Balance Chips -->
     <section id="member-chips" class="chips-strip"></section>
 
-    <!-- Pending Debts -->
     <div class="section-head">
       <span class="section-title">簡化結算建議</span>
       <span id="debts-count" class="section-meta"></span>
     </div>
     <section id="debts-list" class="panel-card"></section>
 
-    <!-- Transactions Timeline -->
     <div class="section-head">
       <span class="section-title">交易時間軸</span>
       <span id="tx-count" class="section-meta"></span>
@@ -542,11 +543,11 @@
     <span>記一筆</span>
   </button>
 
-  <!-- Modal 1: Add Transaction / Repayment -->
+  <!-- Modal 1: Add / Edit Transaction -->
   <div id="modal-tx" class="modal-backdrop" onclick="backdropClose(event, 'modal-tx')">
     <div class="modal-sheet">
       <div class="modal-header">
-        <span class="modal-title">新增紀錄</span>
+        <span class="modal-title" id="tx-modal-title">新增紀錄</span>
         <button class="close-btn" onclick="closeModal('modal-tx')">×</button>
       </div>
 
@@ -615,11 +616,11 @@
         <span>儲存後發送通知到 LINE 聊天室（不扣推播額度）</span>
       </label>
 
-      <button class="btn-primary" onclick="submitTransaction()">儲存紀錄</button>
+      <button class="btn-primary" id="btn-submit-tx" onclick="submitTransaction()">儲存紀錄</button>
     </div>
   </div>
 
-  <!-- Modal 2: Transaction Detail & Delete -->
+  <!-- Modal 2: Transaction Detail, Edit & Delete -->
   <div id="modal-detail" class="modal-backdrop" onclick="backdropClose(event, 'modal-detail')">
     <div class="modal-sheet">
       <div class="modal-header">
@@ -627,6 +628,7 @@
         <button class="close-btn" onclick="closeModal('modal-detail')">×</button>
       </div>
       <div id="detail-body"></div>
+      <button class="btn-edit" id="btn-edit-tx">編輯這筆紀錄</button>
       <button class="btn-danger" id="btn-delete-tx">直接刪除這筆紀錄</button>
     </div>
   </div>
@@ -727,7 +729,6 @@
   const LIFF_ID = "2012958729-Lhs3VzwY";
   const GAS_URL = "https://script.google.com/macros/s/AKfycbzxHfBJxjC2Ao9iJwylOqO88QnfxtcIBZTg0vaPioFuJ8LvrHNFik701I9zRWl_wOfVWg/exec";
 
-  // 方法 3：每次顯示筆數
   const TX_PAGE_SIZE = 20;
 
   const state = {
@@ -739,6 +740,7 @@
     txVisibleLimit: TX_PAGE_SIZE
   };
 
+  let editingTxId = null;
   let txMode = 'expense';
   let payerMode = 'single';
   let splitMode = 'equal';
@@ -841,7 +843,6 @@
       const maxTolerance = Math.max(0.05, splits.length * 0.01);
 
       payers.forEach((p, idx) => {
-        // 均分四捨五入若產生極小尾差，對齊至首位付款人讓總帳永遠歸零
         const adj = (idx === 0 && Math.abs(roundingDiff) > 0 && Math.abs(roundingDiff) <= maxTolerance)
           ? roundingDiff : 0;
         balances[p.memberId] = round2((balances[p.memberId] || 0) + Number(p.amount) + adj);
@@ -952,7 +953,6 @@
       amtColor = '#FB7185';
     }
 
-    // 快捷還款優先挑自己欠別人的第一筆，否則挑群組第一筆
     const myDebt = me ? debts.find(d => d.from === me.id) : null;
     const targetDebt = myDebt || debts[0] || null;
     const quickBtnHtml = targetDebt
@@ -1049,7 +1049,6 @@
     }).join('');
   }
 
-  // --- 方法 3：分批渲染交易時間軸 ---
   function renderTransactions(groupTxs, memberMap) {
     document.getElementById('tx-count').textContent = `共 ${groupTxs.length} 筆`;
     const list = document.getElementById('tx-list');
@@ -1149,7 +1148,16 @@
     renderAll();
   }
 
-  // --- 新增消費 / 還款 Modal ---
+  // --- 新增 / 編輯消費與還款 Modal ---
+  function populateRepaySelects(group) {
+    const opts = group.members.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+    document.getElementById('rep-from').innerHTML = opts;
+    document.getElementById('rep-to').innerHTML = opts;
+    if (group.members.length > 1) {
+      document.getElementById('rep-to').selectedIndex = 1;
+    }
+  }
+
   function openTxModal(mode = 'expense') {
     const group = getActiveGroup();
     if (!group) {
@@ -1157,23 +1165,94 @@
       openAddGroupModal('create');
       return;
     }
+    editingTxId = null;
+    document.getElementById('tx-modal-title').textContent = '新增紀錄';
+    document.getElementById('btn-submit-tx').textContent = '儲存紀錄';
     document.getElementById('exp-title').value = '';
     document.getElementById('exp-total').value = '';
     document.getElementById('rep-amount').value = '';
+    document.getElementById('chk-notify').checked = false;
 
     const me = group.members.find(m => m.uid === state.user.userId) || group.members[0];
     selectedSinglePayerId = me.id;
-
-    const opts = group.members.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
-    document.getElementById('rep-from').innerHTML = opts;
-    document.getElementById('rep-to').innerHTML = opts;
-    if (group.members.length > 1) {
-      document.getElementById('rep-to').selectedIndex = 1;
-    }
+    populateRepaySelects(group);
 
     switchTxMode(mode);
     setPayerMode('single');
     setSplitMode('equal');
+    openModal('modal-tx');
+  }
+
+  function openEditTxModal(txId) {
+    const group = getActiveGroup();
+    const tx = state.transactions.find(t => t.txId === txId);
+    if (!group || !tx) return;
+
+    closeModal('modal-detail');
+    editingTxId = tx.txId;
+    document.getElementById('tx-modal-title').textContent = '編輯紀錄';
+    document.getElementById('btn-submit-tx').textContent = '儲存變更';
+    document.getElementById('chk-notify').checked = false;
+
+    const me = group.members.find(m => m.uid === state.user.userId) || group.members[0];
+    populateRepaySelects(group);
+
+    if (tx.type === 'repayment') {
+      document.getElementById('exp-title').value = '';
+      document.getElementById('exp-total').value = '';
+      selectedSinglePayerId = me.id;
+      setPayerMode('single');
+      setSplitMode('equal');
+
+      switchTxMode('repayment');
+      if (tx.payers[0]) document.getElementById('rep-from').value = tx.payers[0].memberId;
+      if (tx.splits[0]) document.getElementById('rep-to').value = tx.splits[0].memberId;
+      document.getElementById('rep-amount').value = round2(tx.totalAmount);
+    } else {
+      document.getElementById('rep-amount').value = '';
+      switchTxMode('expense');
+      document.getElementById('exp-title').value = tx.title;
+      document.getElementById('exp-total').value = round2(tx.totalAmount);
+
+      // 還原付款人設定
+      const isSinglePayer = tx.payers.length === 1 &&
+        Math.abs(round2(tx.payers[0].amount) - round2(tx.totalAmount)) < 0.005;
+      if (isSinglePayer) {
+        selectedSinglePayerId = tx.payers[0].memberId;
+        setPayerMode('single');
+      } else {
+        selectedSinglePayerId = tx.payers[0]?.memberId || me.id;
+        setPayerMode('multi');
+        const pMap = {};
+        tx.payers.forEach(p => { pMap[p.memberId] = round2(p.amount); });
+        document.querySelectorAll('.payer-amt-input').forEach(el => {
+          el.value = pMap[el.dataset.id] !== undefined ? pMap[el.dataset.id] : '';
+        });
+      }
+
+      // 還原分攤設定（判斷原本是否為平均分攤）
+      const splitIds = tx.splits.map(s => s.memberId);
+      const expectedPer = splitIds.length ? round2(tx.totalAmount / splitIds.length) : 0;
+      const isEqualSplit = splitIds.length > 0 &&
+        tx.splits.every(s => Math.abs(round2(s.amount) - expectedPer) < 0.005);
+
+      if (isEqualSplit) {
+        setSplitMode('equal');
+        const splitSet = new Set(splitIds);
+        document.querySelectorAll('.split-chk').forEach(el => {
+          el.checked = splitSet.has(el.value);
+        });
+      } else {
+        setSplitMode('custom');
+        const sMap = {};
+        tx.splits.forEach(s => { sMap[s.memberId] = round2(s.amount); });
+        document.querySelectorAll('.split-amt-input').forEach(el => {
+          el.value = sMap[el.dataset.id] !== undefined ? sMap[el.dataset.id] : '';
+        });
+      }
+      updateDiffHints();
+    }
+
     openModal('modal-tx');
   }
 
@@ -1267,7 +1346,6 @@
     updateDiffHints();
   }
 
-  // 均分四捨五入至小數點第二位（每人金額一致）
   function calcEqualSplits(total, memberIds) {
     const n = memberIds.length;
     if (!n) return [];
@@ -1316,6 +1394,7 @@
   async function submitTransaction() {
     const group = getActiveGroup();
     const memberMap = getMemberMap(group);
+    const isEdit = Boolean(editingTxId);
     let payload = null;
     let notifyText = '';
 
@@ -1329,7 +1408,8 @@
       const fromName = memberMap[fromId]?.name || '?';
       const toName = memberMap[toId]?.name || '?';
       payload = {
-        action: 'addTransaction',
+        action: isEdit ? 'updateTransaction' : 'addTransaction',
+        txId: editingTxId || undefined,
         groupId: group.groupId,
         type: 'repayment',
         title: `${fromName} 還款給 ${toName}`,
@@ -1338,7 +1418,7 @@
         splits: [{ memberId: toId, amount: amt }],
         createdBy: state.user.userId
       };
-      notifyText = `✅【${group.groupName}】已新增還款紀錄\n${fromName} 還給 ${toName}：$${fmtMoney(amt)}`;
+      notifyText = `${isEdit ? '✏️' : '✅'}【${group.groupName}】${isEdit ? '已修改還款紀錄' : '已新增還款紀錄'}\n${fromName} 還給 ${toName}：$${fmtMoney(amt)}`;
     } else {
       const title = document.getElementById('exp-title').value.trim();
       const total = round2(document.getElementById('exp-total').value);
@@ -1382,7 +1462,8 @@
       }
 
       payload = {
-        action: 'addTransaction',
+        action: isEdit ? 'updateTransaction' : 'addTransaction',
+        txId: editingTxId || undefined,
         groupId: group.groupId,
         type: 'expense',
         title,
@@ -1394,13 +1475,19 @@
 
       const payerDesc = payers.map(p => `${memberMap[p.memberId]?.name} $${fmtMoney(p.amount)}`).join('、');
       const splitDesc = splits.map(s => `${memberMap[s.memberId]?.name} $${fmtMoney(s.amount)}`).join('、');
-      notifyText = `🧾【${group.groupName}】新增消費\n項目：${title}\n總額：$${fmtMoney(total)}\n付款：${payerDesc}\n分攤：${splitDesc}`;
+      notifyText = `${isEdit ? '✏️' : '🧾'}【${group.groupName}】${isEdit ? '已修改消費' : '新增消費'}\n項目：${title}\n總額：$${fmtMoney(total)}\n付款：${payerDesc}\n分攤：${splitDesc}`;
     }
 
     try {
-      showLoading('儲存中...');
+      showLoading(isEdit ? '更新中...' : '儲存中...');
       const res = await apiCall(payload);
-      state.transactions.push(res.transaction);
+      if (isEdit) {
+        const idx = state.transactions.findIndex(t => t.txId === res.transaction.txId);
+        if (idx >= 0) state.transactions[idx] = res.transaction;
+      } else {
+        state.transactions.push(res.transaction);
+      }
+      editingTxId = null;
       closeModal('modal-tx');
       renderAll();
       hideLoading();
@@ -1410,7 +1497,7 @@
       }
     } catch (err) {
       hideLoading();
-      alert('儲存失敗：' + err.message);
+      alert((isEdit ? '更新失敗：' : '儲存失敗：') + err.message);
     }
   }
 
@@ -1427,7 +1514,7 @@
     }
   }
 
-  // --- 明細與刪除 ---
+  // --- 明細、編輯與刪除 ---
   function openDetailModal(txId) {
     const group = getActiveGroup();
     const memberMap = getMemberMap(group);
@@ -1463,6 +1550,7 @@
       ${splitsHtml}
     `;
 
+    document.getElementById('btn-edit-tx').onclick = () => openEditTxModal(txId);
     document.getElementById('btn-delete-tx').onclick = () => deleteTransaction(txId);
     openModal('modal-detail');
   }
