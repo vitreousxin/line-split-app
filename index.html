@@ -712,14 +712,6 @@
           <button class="btn-outline" style="white-space:nowrap;" onclick="addVirtualMember()">新增</button>
         </div>
       </div>
-
-      <div class="form-group">
-        <div class="form-label"><span>加入「已綁定 LINE 的好友」</span></div>
-        <div style="display:flex; gap:8px;">
-          <select id="mgr-add-line-user" class="input"></select>
-          <button class="btn-outline" style="white-space:nowrap;" onclick="addLineMember()">加入</button>
-        </div>
-      </div>
     </div>
   </div>
 
@@ -839,7 +831,6 @@
     try {
       showLoading('同步帳本資料中...');
       const data = await apiCall({ action: 'init', user: state.user });
-      state.allUsers = data.allUsers || [];
       state.groups = data.groups || [];
       state.transactions = data.transactions || [];
       state.txVisibleLimit = TX_PAGE_SIZE;
@@ -1761,21 +1752,6 @@
     saveMembers(group, updated);
   }
 
-  function addLineMember() {
-    const group = getActiveGroup();
-    const uid = document.getElementById('mgr-add-line-user').value;
-    if (!uid) return alert('沒有可加入的已綁定帳號');
-    const u = state.allUsers.find(x => x.userId === uid);
-    if (!u) return;
-    const updated = [...group.members, {
-      id: 'm_' + Date.now(),
-      uid: u.userId,
-      name: u.displayName,
-      avatar: u.pictureUrl
-    }];
-    saveMembers(group, updated);
-  }
-
   function removeMember(memberId) {
     const group = getActiveGroup();
     if (!confirm('確定要將此成員從帳本移除嗎？（歷史紀錄仍會保留）')) return;
@@ -1814,7 +1790,7 @@
           contents: [
             {
               type: 'text',
-              text: 'SPLITFLOW 分帳邀請',
+              text: '分帳邀請',
               color: '#60A5FA',
               size: 'xs',
               weight: 'bold'
