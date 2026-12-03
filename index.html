@@ -1710,13 +1710,6 @@
         </div>
       `;
     }).join('');
-
-    const existingUids = new Set(group.members.map(m => m.uid).filter(Boolean));
-    const candidates = state.allUsers.filter(u => !existingUids.has(u.userId));
-    const sel = document.getElementById('mgr-add-line-user');
-    sel.innerHTML = candidates.length
-      ? candidates.map(u => `<option value="${esc(u.userId)}">${esc(u.displayName)}</option>`).join('')
-      : `<option value="">（尚無其他已綁定帳號）</option>`;
   }
 
   async function saveMembers(group, updatedMembers) {
