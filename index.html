@@ -695,6 +695,11 @@
         <button class="btn-outline-blue" onclick="copyGroupCode()">複製代碼</button>
       </div>
 
+      <!-- 新增：傳送 Flex 邀請卡片按鈕 -->
+      <button class="btn-primary" style="margin-bottom:16px; background:var(--blue);" onclick="shareGroupInviteCard()">
+        傳送 LINE 邀請卡片給好友 / 群組
+      </button>
+
       <div class="form-group">
         <div class="form-label"><span>目前成員名單</span></div>
         <div id="mgr-member-list"></div>
@@ -755,14 +760,20 @@
   }[m]));
 
   // --- 啟動初始化 ---
+  // --- 啟動初始化（含點邀請卡片自動加入帳本） ---
   window.onload = async () => {
     try {
       showLoading('正在驗證 LINE 身分...');
       await liff.init({ liffId: LIFF_ID });
       if (!liff.isLoggedIn()) {
-        liff.login();
+        liff.login({ redirectUri: window.location.href });
         return;
       }
+
+      // 必須在 liff.init() 之後讀取網址上的 ?join=代碼
+      const params = new URLSearchParams(window.location.search);
+      const autoJoinCode = (params.get('join') || '').trim().toUpperCase();
+
       const profile = await liff.getProfile();
       state.user = {
         userId: profile.userId,
@@ -771,11 +782,47 @@
       };
       renderUserAvatar();
       await loadData();
+
+      if (autoJoinCode) {
+        await handleAutoJoin(autoJoinCode);
+      }
     } catch (err) {
       hideLoading();
       alert('初始化失敗：' + (err.message || err));
     }
   };
+
+  async function handleAutoJoin(code) {
+    // 清除網址上的 join 參數，避免重新整理時重複觸發
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
+    const existing = state.groups.find(g => g.groupId.toUpperCase() === code);
+    if (existing) {
+      state.activeGroupId = existing.groupId;
+      state.txVisibleLimit = TX_PAGE_SIZE;
+      renderAll();
+      return;
+    }
+
+    try {
+      showLoading(`正在自動加入帳本 (${code})...`);
+      const res = await apiCall({ action: 'joinGroup', groupId: code, user: state.user });
+      state.groups.push(res.group);
+      state.transactions = state.transactions
+        .filter(t => t.groupId !== res.group.groupId)
+        .concat(res.transactions || []);
+      state.activeGroupId = res.group.groupId;
+      state.txVisibleLimit = TX_PAGE_SIZE;
+      renderAll();
+      hideLoading();
+      alert(`已成功加入帳本「${res.group.groupName}」！`);
+    } catch (err) {
+      hideLoading();
+      alert('自動加入帳本失敗：' + err.message);
+    }
+  }
 
   async function apiCall(payload) {
     const res = await fetch(GAS_URL, {
@@ -1740,7 +1787,125 @@
     const code = document.getElementById('mgr-code').textContent;
     navigator.clipboard.writeText(code).then(() => alert('已複製代碼：' + code));
   }
+  // --- 傳送 Flex 邀請卡片 ---
+  async function shareGroupInviteCard() {
+    const group = getActiveGroup();
+    if (!group) return alert('請先選擇一個帳本');
 
+    if (!liff.isApiAvailable('shareTargetPicker')) {
+      return alert('無法開啟分享視窗，請確認 LINE Developers 的「Share target picker」已設為 Enabled，並使用手機版 LINE 開啟。');
+    }
+
+    const inviteUrl = `https://liff.line.me/${LIFF_ID}?join=${encodeURIComponent(group.groupId)}`;
+    const memberNames = group.members.map(m => m.name).slice(0, 6).join('、') +
+      (group.members.length > 6 ? ` 等 ${group.members.length} 人` : '');
+
+    const flexMessage = {
+      type: 'flex',
+      altText: `【分帳邀請】加入「${group.groupName}」一起記帳`,
+      contents: {
+        type: 'bubble',
+        size: 'kilo',
+        header: {
+          type: 'box',
+          layout: 'vertical',
+          backgroundColor: '#0F172A',
+          paddingAll: '18px',
+          contents: [
+            {
+              type: 'text',
+              text: 'SPLITFLOW 分帳邀請',
+              color: '#60A5FA',
+              size: 'xs',
+              weight: 'bold'
+            },
+            {
+              type: 'text',
+              text: group.groupName,
+              color: '#FFFFFF',
+              size: 'xl',
+              weight: 'bold',
+              margin: 'sm',
+              wrap: true
+            }
+          ]
+        },
+        body: {
+          type: 'box',
+          layout: 'vertical',
+          paddingAll: '16px',
+          spacing: 'sm',
+          contents: [
+            {
+              type: 'box',
+              layout: 'horizontal',
+              contents: [
+                { type: 'text', text: '帳本代碼', color: '#64748B', size: 'sm', flex: 0 },
+                { type: 'text', text: group.groupId, color: '#0F172A', size: 'sm', weight: 'bold', align: 'end' }
+              ]
+            },
+            {
+              type: 'box',
+              layout: 'horizontal',
+              contents: [
+                { type: 'text', text: '目前成員', color: '#64748B', size: 'sm', flex: 0 },
+                { type: 'text', text: `${group.members.length} 位`, color: '#0F172A', size: 'sm', weight: 'bold', align: 'end' }
+              ]
+            },
+            {
+              type: 'text',
+              text: `成員：${memberNames || '尚無成員'}`,
+              color: '#475569',
+              size: 'xs',
+              wrap: true,
+              margin: 'md'
+            },
+            {
+              type: 'separator',
+              margin: 'md',
+              color: '#E2E8F0'
+            },
+            {
+              type: 'text',
+              text: '點擊下方按鈕直接開啟並自動加入帳本，免手動輸入代碼。',
+              color: '#94A3B8',
+              size: 'xs',
+              wrap: true,
+              margin: 'md'
+            }
+          ]
+        },
+        footer: {
+          type: 'box',
+          layout: 'vertical',
+          paddingAll: '14px',
+          contents: [
+            {
+              type: 'button',
+              style: 'primary',
+              color: '#2563EB',
+              height: 'sm',
+              action: {
+                type: 'uri',
+                label: '立即開啟 / 加入帳本',
+                uri: inviteUrl
+              }
+            }
+          ]
+        }
+      }
+    };
+
+    try {
+      const res = await liff.shareTargetPicker([flexMessage]);
+      if (res) {
+        closeModal('modal-manage-group');
+      }
+    } catch (err) {
+      alert('發送邀請卡片失敗：' + (err.message || err));
+    }
+  }
+  
   // --- UI 工具 ---
   function openModal(id) { document.getElementById(id).classList.add('open'); }
   function closeModal(id) { document.getElementById(id).classList.remove('open'); }
