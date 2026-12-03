@@ -105,7 +105,7 @@
       width: 34px; height: 34px; border-radius: 50%;
       object-fit: cover; background: var(--dark-elevated); color: #fff;
       display: inline-flex; align-items: center; justify-content: center;
-      font-weight: 700; font-size: 12px; flex-shrink: 0;
+      font-weight: 700; font-size: 12px; line-height: 1; flex-shrink: 0;
       border: 1.5px solid var(--border);
     }
     .avatar-sm { width: 22px; height: 22px; font-size: 10px; border: 1.5px solid #fff; }
@@ -153,8 +153,9 @@
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
     }
     .hero-amount {
-      font-size: 28px; font-weight: 800; line-height: 1.15;
+      font-size: 26px; font-weight: 800; line-height: 1.15;
       margin: 8px 0 6px;
+      white-space: nowrap;
     }
     .hero-sub {
       font-size: 12px; color: #94A3B8;
@@ -882,7 +883,8 @@
     if (member && member.avatar) {
       return `<img class="${cls}" src="${esc(member.avatar)}" alt="" />`;
     }
-    const label = member && member.name ? member.name.slice(0, 2) : '?';
+    const name = member && member.name ? member.name.trim() : '';
+    const label = name ? Array.from(name)[0].toUpperCase() : '?';
     return `<span class="${cls}">${esc(label)}</span>`;
   }
 
@@ -953,7 +955,10 @@
     const quickBtnHtml = targetDebt
       ? `<button class="btn-quick" onclick="quickRepay('${esc(targetDebt.from)}','${esc(targetDebt.to)}',${targetDebt.amount})">⚡ 快速還款</button>`
       : `<button class="btn-quick" onclick="openTxModal('expense')">＋ 新增消費</button>`;
-
+    const amtSize = amtDisplay.length >= 12 ? '17px'
+      : amtDisplay.length >= 10 ? '20px'
+      : amtDisplay.length >= 8 ? '23px' : '26px';
+    
     document.getElementById('bento-area').innerHTML = `
       <div class="bento-grid">
         <div class="bento-card bento-hero">
@@ -961,7 +966,7 @@
             <span>MY BALANCE</span>
             <span class="status-pill ${pillCls}">${pillText}</span>
           </div>
-          <div class="hero-amount num" style="color:${amtColor};">${amtDisplay}</div>
+          <div class="hero-amount num" style="color:${amtColor}; font-size:${amtSize};">${amtDisplay}</div>
           <div class="hero-sub num">帳本累計消費 $${fmtMoney(totalExpense)}</div>
         </div>
 
